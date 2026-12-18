@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cre-nexus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cre_nexus}
+      POSTGRES_USER: ${POSTGRES_USER:-cre_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cre_admin_dev_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/01_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cre_admin} -d ${POSTGRES_DB:-cre_nexus}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: cre-nexus-api
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./apps/api/src:/app/src
+      - ./apps/api/scripts:/app/scripts
+    command: uvicorn src.interfaces.http.main:app --host 0.0.0.0 --port 8000 --reload
+
+  web:
+    profiles: ["fullstack"]
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: cre-nexus-web
+    restart: unless-stopped
+    ports:
+      - "4200:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
